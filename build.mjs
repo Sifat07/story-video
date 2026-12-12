@@ -478,14 +478,17 @@ function spokenAt(s, phrase) {
 // (ElevenLabs sound generation) into .sfx-cache and laid in when its phrase is spoken
 // (scene start when no "at"). Each stops at its scene's end with a short fade, so a long
 // roar never plays over the next scene's voice. Free drafts use cached effects only.
+// SFX v3 (Nov 2026) follows multi-part prompts better; v2 is the API default until it is removed 1 Mar 2027.
+// Per effect: "model": "eleven_text_to_sound_v2" (needed for loops).
+const SFX_MODEL = "eleven_text_to_sound_v3";
 const sfxCache = join(here, ".sfx-cache"), effects = [];
 for (const s of scenes) for (const e of s.sfx ?? []) {
-  const f = join(sfxCache, createHash("sha1").update(JSON.stringify([e.prompt, e.dur])).digest("hex").slice(0, 16) + ".mp3");
+  const f = join(sfxCache, createHash("sha1").update(JSON.stringify([e.prompt, e.dur, e.model ?? SFX_MODEL])).digest("hex").slice(0, 16) + ".mp3");
   if (!existsSync(f) && ENGINE === "elevenlabs" && !process.env.STILLS) {
     const res = await fetch("https://api.elevenlabs.io/v1/sound-generation", {
       method: "POST",
       headers: { "xi-api-key": KEY, "content-type": "application/json" },
-      body: JSON.stringify({ text: e.prompt, ...(e.dur && { duration_seconds: e.dur }) }),
+      body: JSON.stringify({ text: e.prompt, model_id: e.model ?? SFX_MODEL, ...(e.dur && { duration_seconds: e.dur }) }),
     });
     if (!res.ok) throw new Error(`ElevenLabs sfx ${res.status}: ${(await res.text()).slice(0, 200)}`);
     mkdirSync(sfxCache, { recursive: true });
