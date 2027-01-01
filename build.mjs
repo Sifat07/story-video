@@ -75,14 +75,17 @@ const untag = text => text.replace(TAG, " ").replace(/\s+/g, " ").trim();
 const cache = join(here, ".voice-cache");
 let cachedLines = 0;
 async function eleven(spoken, speed, model = MODEL) {
-  const id = createHash("sha1").update(JSON.stringify([VOICE_ID, model, speed, spoken])).digest("hex").slice(0, 16);
+  // ELEVENLABS_PRON_DICT: JSON [{pronunciation_dictionary_id, version_id}], for lines matching ELEVENLABS_PRON_ONLY (default: all).
+  // Lines without a dictionary keep their old cache keys.
+  const dict = process.env.ELEVENLABS_PRON_DICT && new RegExp(process.env.ELEVENLABS_PRON_ONLY || ".").test(spoken) ? JSON.parse(process.env.ELEVENLABS_PRON_DICT) : null;
+  const id = createHash("sha1").update(JSON.stringify(dict ? [VOICE_ID, model, speed, spoken, dict] : [VOICE_ID, model, speed, spoken])).digest("hex").slice(0, 16);
   const f = join(cache, id + ".json");
   if (existsSync(f)) { cachedLines++; return JSON.parse(readFileSync(f, "utf8")); }
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/with-timestamps`, {
     method: "POST",
     headers: { "xi-api-key": KEY, "content-type": "application/json" },
     // speed: 0.7-1.2 (ElevenLabs voice_settings), per scene or project-wide; 1 when unset.
-    body: JSON.stringify({ text: spoken, model_id: model, ...(speed && { voice_settings: { speed } }) }),
+    body: JSON.stringify({ text: spoken, model_id: model, ...(speed && { voice_settings: { speed } }), ...(dict && { pronunciation_dictionary_locators: dict }) }),
   });
   if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const r = await res.json();
@@ -478,12 +481,14 @@ function spokenAt(s, phrase) {
 // (ElevenLabs sound generation) into .sfx-cache and laid in when its phrase is spoken
 // (scene start when no "at"). Each stops at its scene's end with a short fade, so a long
 // roar never plays over the next scene's voice. Free drafts use cached effects only.
-// SFX v3 (Nov 2026) follows multi-part prompts better; v2 is the API default until it is removed 1 Mar 2027.
-// Per effect: "model": "eleven_text_to_sound_v2" (needed for loops).
+// SFX v3 (Nov 2026) follows multi-part prompts better; v2 is the API default until it is removed on 1 Mar 2027.
+// An effect can name its own "model". One made before v3, cached under the old name, is kept rather than billed again.
 const SFX_MODEL = "eleven_text_to_sound_v3";
 const sfxCache = join(here, ".sfx-cache"), effects = [];
 for (const s of scenes) for (const e of s.sfx ?? []) {
-  const f = join(sfxCache, createHash("sha1").update(JSON.stringify([e.prompt, e.dur, e.model ?? SFX_MODEL])).digest("hex").slice(0, 16) + ".mp3");
+  const cached = key => join(sfxCache, createHash("sha1").update(JSON.stringify(key)).digest("hex").slice(0, 16) + ".mp3");
+  const old = cached([e.prompt, e.dur]);
+  const f = !e.model && existsSync(old) ? old : cached([e.prompt, e.dur, e.model ?? SFX_MODEL]);
   if (!existsSync(f) && ENGINE === "elevenlabs" && !process.env.STILLS) {
     const res = await fetch("https://api.elevenlabs.io/v1/sound-generation", {
       method: "POST",
