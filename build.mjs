@@ -74,15 +74,28 @@ const untag = text => text.replace(TAG, " ").replace(/\s+/g, " ").trim();
 // only change visuals (or a few lines) don't re-bill.
 const cache = join(here, ".voice-cache");
 let cachedLines = 0;
+// ELEVENLABS_PRON_DICT: JSON [{pronunciation_dictionary_id, version_id}], for lines matching ELEVENLABS_PRON_ONLY (default: all).
+// Read before the first line is voiced, so a typo stops the build before anything is billed.
+function readPron() {
+  const { ELEVENLABS_PRON_DICT: d, ELEVENLABS_PRON_ONLY: o } = process.env;
+  if (!d) return null;
+  let dict, only;
+  try { dict = JSON.parse(d); } catch (e) { throw new Error(`ELEVENLABS_PRON_DICT is not valid JSON: ${e.message}`); }
+  if (!Array.isArray(dict)) throw new Error("ELEVENLABS_PRON_DICT must be a list: [{ pronunciation_dictionary_id, version_id }]");
+  try { only = new RegExp(o || "."); } catch (e) { throw new Error(`ELEVENLABS_PRON_ONLY: ${e.message}`); }
+  return dict.length ? { dict, only } : null;
+}
+const PRON = ENGINE === "elevenlabs" ? readPron() : null;
 async function eleven(spoken, speed, model = MODEL) {
-  const id = createHash("sha1").update(JSON.stringify([VOICE_ID, model, speed, spoken])).digest("hex").slice(0, 16);
+  const dict = PRON && PRON.only.test(spoken) ? PRON.dict : null; // lines without a dictionary keep their old cache keys
+  const id = createHash("sha1").update(JSON.stringify(dict ? [VOICE_ID, model, speed, spoken, dict] : [VOICE_ID, model, speed, spoken])).digest("hex").slice(0, 16);
   const f = join(cache, id + ".json");
   if (existsSync(f)) { cachedLines++; return JSON.parse(readFileSync(f, "utf8")); }
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/with-timestamps`, {
     method: "POST",
     headers: { "xi-api-key": KEY, "content-type": "application/json" },
     // speed: 0.7-1.2 (ElevenLabs voice_settings), per scene or project-wide; 1 when unset.
-    body: JSON.stringify({ text: spoken, model_id: model, ...(speed && { voice_settings: { speed } }) }),
+    body: JSON.stringify({ text: spoken, model_id: model, ...(speed && { voice_settings: { speed } }), ...(dict && { pronunciation_dictionary_locators: dict }) }),
   });
   if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const r = await res.json();
@@ -478,14 +491,19 @@ function spokenAt(s, phrase) {
 // (ElevenLabs sound generation) into .sfx-cache and laid in when its phrase is spoken
 // (scene start when no "at"). Each stops at its scene's end with a short fade, so a long
 // roar never plays over the next scene's voice. Free drafts use cached effects only.
+// SFX v3 (Nov 2026) follows multi-part prompts better; v2 is the API default until it is removed on 1 Mar 2027.
+// An effect can name its own "model". One made before v3, cached under the old name, is kept rather than billed again.
+const SFX_MODEL = "eleven_text_to_sound_v3";
 const sfxCache = join(here, ".sfx-cache"), effects = [];
 for (const s of scenes) for (const e of s.sfx ?? []) {
-  const f = join(sfxCache, createHash("sha1").update(JSON.stringify([e.prompt, e.dur])).digest("hex").slice(0, 16) + ".mp3");
+  const cached = key => join(sfxCache, createHash("sha1").update(JSON.stringify(key)).digest("hex").slice(0, 16) + ".mp3");
+  const old = cached([e.prompt, e.dur]);
+  const f = (!e.model || e.model === "eleven_text_to_sound_v2") && existsSync(old) ? old : cached([e.prompt, e.dur, e.model ?? SFX_MODEL]);
   if (!existsSync(f) && ENGINE === "elevenlabs" && !process.env.STILLS) {
     const res = await fetch("https://api.elevenlabs.io/v1/sound-generation", {
       method: "POST",
       headers: { "xi-api-key": KEY, "content-type": "application/json" },
-      body: JSON.stringify({ text: e.prompt, ...(e.dur && { duration_seconds: e.dur }) }),
+      body: JSON.stringify({ text: e.prompt, model_id: e.model ?? SFX_MODEL, ...(e.dur && { duration_seconds: e.dur }) }),
     });
     if (!res.ok) throw new Error(`ElevenLabs sfx ${res.status}: ${(await res.text()).slice(0, 200)}`);
     mkdirSync(sfxCache, { recursive: true });
