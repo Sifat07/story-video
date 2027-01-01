@@ -14,7 +14,7 @@ Write down, in one line each:
 - **Send to:** who they would send it to, and why.
 - **Feeling:** what they should feel at the end.
 - **Language:** the viewer's language. Captions match the voice. A script in a second language is written in that language, not translated.
-- **Format:** narrated, text-only POV, the members' own clips, or a countdown.
+- **Format:** narrated, text-only POV, or a countdown.
 - **Shape:** one moment in detail, a countdown, or a question and its answer. Not a timeline.
 - **Length:** ≤120 words for a reel.
 
