@@ -1,6 +1,6 @@
 ---
 name: story-video
-description: Use when the user wants a topic explained or taught (an explainer, "help me understand X", a learning page), or wants a narrated video, reel, story or short (9:16 or 16:9) about a project, event, history, milestone or how something works.
+description: Use when the user wants a topic explained or taught (an explainer, "help me understand X", a learning page), or wants a narrated video, reel, story or short (9:16 or 16:9) about a project, event, history, milestone or how something works, or wants a vlog, trip or match-day video cut, re-cut or voiced from their own clips.
 ---
 
 # story-video
@@ -15,6 +15,7 @@ Everything for one piece lives in a project folder (any path; create it): `expla
 - **Explain** (default for "explain / teach X"): all four forms.
 - **Just enough** (when asked to keep it light): write first; add the next form only if the idea is still not clear.
 - **Reel** (the story is already known, the user wants a video): write `script.md` with `<skill>/story.md`, then go to the video.
+- **Vlog** (cut from clips the owner filmed of their own life, or a re-cut of their old vlog): follow `<skill>/vlog.md` from start to end, in place of `story.md` and the rest of this file, except the rules on generated pictures under Look. Footage the owner filmed means this mode, even when they say "reel". A missing detail is asked, not decided: the first message holds questions and no script.
 
 ## 1. Writing → `explanation.md`
 
