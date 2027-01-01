@@ -74,10 +74,20 @@ const untag = text => text.replace(TAG, " ").replace(/\s+/g, " ").trim();
 // only change visuals (or a few lines) don't re-bill.
 const cache = join(here, ".voice-cache");
 let cachedLines = 0;
+// ELEVENLABS_PRON_DICT: JSON [{pronunciation_dictionary_id, version_id}], for lines matching ELEVENLABS_PRON_ONLY (default: all).
+// Read before the first line is voiced, so a typo stops the build before anything is billed.
+function readPron() {
+  const { ELEVENLABS_PRON_DICT: d, ELEVENLABS_PRON_ONLY: o } = process.env;
+  if (!d) return null;
+  let dict, only;
+  try { dict = JSON.parse(d); } catch (e) { throw new Error(`ELEVENLABS_PRON_DICT is not valid JSON: ${e.message}`); }
+  if (!Array.isArray(dict)) throw new Error("ELEVENLABS_PRON_DICT must be a list: [{ pronunciation_dictionary_id, version_id }]");
+  try { only = new RegExp(o || "."); } catch (e) { throw new Error(`ELEVENLABS_PRON_ONLY: ${e.message}`); }
+  return dict.length ? { dict, only } : null;
+}
+const PRON = ENGINE === "elevenlabs" ? readPron() : null;
 async function eleven(spoken, speed, model = MODEL) {
-  // ELEVENLABS_PRON_DICT: JSON [{pronunciation_dictionary_id, version_id}], for lines matching ELEVENLABS_PRON_ONLY (default: all).
-  // Lines without a dictionary keep their old cache keys.
-  const dict = process.env.ELEVENLABS_PRON_DICT && new RegExp(process.env.ELEVENLABS_PRON_ONLY || ".").test(spoken) ? JSON.parse(process.env.ELEVENLABS_PRON_DICT) : null;
+  const dict = PRON && PRON.only.test(spoken) ? PRON.dict : null; // lines without a dictionary keep their old cache keys
   const id = createHash("sha1").update(JSON.stringify(dict ? [VOICE_ID, model, speed, spoken, dict] : [VOICE_ID, model, speed, spoken])).digest("hex").slice(0, 16);
   const f = join(cache, id + ".json");
   if (existsSync(f)) { cachedLines++; return JSON.parse(readFileSync(f, "utf8")); }
@@ -488,7 +498,7 @@ const sfxCache = join(here, ".sfx-cache"), effects = [];
 for (const s of scenes) for (const e of s.sfx ?? []) {
   const cached = key => join(sfxCache, createHash("sha1").update(JSON.stringify(key)).digest("hex").slice(0, 16) + ".mp3");
   const old = cached([e.prompt, e.dur]);
-  const f = !e.model && existsSync(old) ? old : cached([e.prompt, e.dur, e.model ?? SFX_MODEL]);
+  const f = (!e.model || e.model === "eleven_text_to_sound_v2") && existsSync(old) ? old : cached([e.prompt, e.dur, e.model ?? SFX_MODEL]);
   if (!existsSync(f) && ENGINE === "elevenlabs" && !process.env.STILLS) {
     const res = await fetch("https://api.elevenlabs.io/v1/sound-generation", {
       method: "POST",
